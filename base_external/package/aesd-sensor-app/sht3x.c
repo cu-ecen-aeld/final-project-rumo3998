@@ -173,7 +173,6 @@ static int read_helper(enum file_index idx, int32_t *value){
     return 0; /** Returns 0 on successful read */
 }
 
-
 /**
  * @brief Reads all sensor data from the SHT3x sensor.
  * @param data Pointer to the structure where sensor data will be stored.
@@ -310,50 +309,52 @@ int sht3x_read_data(struct sht3x_data *out_data){
 /* -------------------------Sensor Control Functions---------------------------*/
 
 /**
- * @brief Controls the heater of the SHT3x sensor, enabling or disabling it based on the input parameter.
- * @param enable Boolean value indicating whether to enable (true) or disable (false) the heater.
- * @return 0 on success, ERR on failure.
- */ 
-int sht3x_heater_control(bool enable){
+ * @brief Writes an ASCII integer to the sysfs interface of the SHT3x sensor.
+ * @param fd File descriptor of the sysfs interface file.
+ * @param integer value to be written to the sysfs interface.
+ * @return 0 on success, negative value on error
+ */
+static int write_helper(enum file_index idx, int32_t value){
+    char path[MAX_PATH_LEN];
+    char buf[DATA_BUF_SIZE]; /** Buffer to store the ASCII integer */
 
-    int fd;
-    int rc;
-
-    /** Input validation: Check if the data pointer is valid */
-    if (!data) {
-        perror("Invalid data pointer, must initialize data structure");
+    /* Check if the sensor has been initialized */
+    if(!sht3x_initialized) {
+        fprintf(stderr, "SHT3x sensor not initialized\n");
         return ERR;
     }
-
-    /** Open the sensor heater control interface file for writing */
-    char path[MAX_PATH_LEN];
-    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[SHT3X_FD_HEATER_ENABLE]);
-    fd = open(path, O_WRONLY);
-
-    /** Check if the sensor interface file was opened successfully */
+    
+    /* Construct the full path to the sysfs interface file */
+    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[idx]);
+    int fd = open(path, O_WRONLY);
     if (fd < 0) {
         perror("Error opening SHT3x sensor sysfs interface");
         return ERR;
     }
 
-    /** Write the desired heater state to the sensor interface file */
-    rc = write(fd, &enable, sizeof(enable));
-    if (rc < 0) {
-        perror("Error writing SHT3x sensor data");
+    snprintf(buf, sizeof(buf), "%d", value);
+    ssize_t bytes_written = write(fd, buf, strlen(buf));
+    if (bytes_written <= 0) {
+        perror("Error writing SHT3x sensor sysfs interface");
+        close(fd);
         return ERR;
     }
-    
 
-    /** Close heater control sensor interface file descriptor */
+    /** Close the sensor interface file descriptor */
     if(close(fd) < 0) {
         perror("Error closing SHT3x sensor sysfs interface");
         return ERR;
-    }    
+    }
+    return 0; /** Returns 0 on successful write */
+}
 
-    /*refresh the sensor data after changing the heater state */
-    sht3x_read_all();
-
-    return 0; /** Success */
+/**
+ * @brief Controls the heater of the SHT3x sensor, enabling or disabling it based on the input parameter.
+ * @param enable Boolean value indicating whether to enable (true) or disable (false) the heater.
+ * @return 0 on success, ERR on failure.
+ */ 
+int sht3x_heater_control(bool enable){
+    return write_helper(SHT3X_FD_HEATER_ENABLE, enable);
 }
 
 /**
@@ -362,43 +363,7 @@ int sht3x_heater_control(bool enable){
  * @return 0 on success, ERR on failure.
  */
 int sht3x_set_repeatability(enum sht3x_repeatability repeatability){
-    int fd;
-    int rc;
-
-    /** Input validation: Check if the data pointer is valid */
-    if (!data) {
-        perror("Invalid data pointer, must initialize data structure");
-        return ERR;
-    }
-
-    /** Open the sensor heater control interface file for writing */
-    char path[MAX_PATH_LEN];
-    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[SHT3X_FD_REPEATABILITY]);
-    fd = open(path, O_WRONLY);
-
-    /** Check if the sensor interface file was opened successfully */
-    if (fd < 0) {
-        perror("Error opening SHT3x sensor sysfs interface");
-        return ERR;
-    }
-
-    /** Write the desired repeatability state to the sensor interface file */
-    rc = write(fd, &repeatability, sizeof(repeatability));
-    if (rc < 0) {
-        perror("Error writing SHT3x sensor data");
-        return ERR;
-    }
-    
-    /** Close repeatability control sensor interface file descriptor */
-    if(close(fd) < 0) {
-        perror("Error closing SHT3x sensor sysfs interface");
-        return ERR;
-    }    
-
-    /*refresh the sensor data after changing the repeatability state */
-    sht3x_read_all();
-
-    return 0; /** Success */
+    return write_helper(SHT3X_FD_REPEATABILITY, repeatability);
 } 
 
 /**
@@ -407,43 +372,7 @@ int sht3x_set_repeatability(enum sht3x_repeatability repeatability){
  * @return 0 on success, ERR on failure.
  */
 int sht3x_set_measurement(enum sht3x_measurement measurement){
-        int fd;
-    int rc;
-
-    /** Input validation: Check if the data pointer is valid */
-    if (!data) {
-        perror("Invalid data pointer, must initialize data structure");
-        return ERR;
-    }
-
-    /** Open the sensor measurement control interface file for writing */
-    char path[MAX_PATH_LEN];
-    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[SHT3X_FD_UPDATE_INTERVAL]);
-    fd = open(path, O_WRONLY);
-
-    /** Check if the sensor interface file was opened successfully */
-    if (fd < 0) {
-        perror("Error opening SHT3x sensor sysfs interface");
-        return ERR;
-    }
-
-    /** Write the desired measurement mode to the sensor interface file */
-    rc = write(fd, &measurement, sizeof(measurement));
-    if (rc < 0) {
-        perror("Error writing SHT3x sensor data");
-        return ERR;
-    }
-    
-    /** Close repeatability control sensor interface file descriptor */
-    if(close(fd) < 0) {
-        perror("Error closing SHT3x sensor sysfs interface");
-        return ERR;
-    }    
-
-    /*refresh the sensor data after changing the repeatability state */
-    sht3x_read_all();
-
-    return 0; /** Success */
+    return write_helper(SHT3X_FD_UPDATE_INTERVAL, measurement);
 }
 
 /**
@@ -452,46 +381,33 @@ int sht3x_set_measurement(enum sht3x_measurement measurement){
  * @return 0 on success, ERR on failure.
  */
 int sht3x_set_min_temperature(float temperature){
-    int fd;
-    int rc;
-    int temperature_int = (int)(temperature * 1000);
-
-    /** Input validation: Check if the data pointer is valid */
-    if (!data) {
-        perror("Invalid data pointer, must initialize data structure");
-        return ERR;
-    }
-
-    /** Open the sensor minimum temperature control interface file for writing */
-    char path[MAX_PATH_LEN];
-    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[SHT3X_FD_TEMP1_MIN]);
-    fd = open(path, O_WRONLY);
-
-    /** Check if the sensor interface file was opened successfully */
-    if (fd < 0) {
-        perror("Error opening SHT3x sensor sysfs interface");
-        return ERR;
-    }
-
-    /** Write the desired minimum temperature to the sensor interface file */
-    rc = write(fd, &temperature_int, sizeof(temperature_int));
-    if (rc < 0) {
-        perror("Error writing SHT3x sensor data");
-        return ERR;
-    }
-    
-    /** Close repeatability control sensor interface file descriptor */
-    if(close(fd) < 0) {
-        perror("Error closing SHT3x sensor sysfs interface");
-        return ERR;
-    }    
-
-    /*refresh the sensor data after changing the repeatability state */
-    sht3x_read_all();
-
-    return 0; /** Success */
+    return write_helper(SHT3X_FD_TEMP1_MIN, (int32_t)(temperature * 1000));
 }
-int sht3x_set_max_temperature(float temperature); /** Sets the maximum temperature threshold for SHT3x sensor */
-int sht3x_set_min_humidity(float humidity);       /** Sets the minimum humidity threshold for SHT3x sensor */
-int sht3x_set_max_humidity(float humidity);       /** Sets the maximum humidity threshold for SHT3x sensor */
+
+/**
+ * @brief Sets the maximum temperature threshold for SHT3x sensor.
+ * @param temperature The desired maximum temperature.
+ * @return 0 on success, ERR on failure.
+ */
+int sht3x_set_max_temperature(float temperature){
+    return write_helper(SHT3X_FD_TEMP1_MAX, (int32_t)(temperature * 1000));
+} /** Sets the maximum temperature threshold for SHT3x sensor */
+
+/**
+ * @brief Sets the minimum humidity threshold for SHT3x sensor.
+ * @param humidity The desired minimum humidity.
+ * @return 0 on success, ERR on failure.
+ */
+int sht3x_set_min_humidity(float humidity){
+    return write_helper(SHT3X_FD_HUMIDITY1_MIN, (int32_t)(humidity * 1000));
+}       /** Sets the minimum humidity threshold for SHT3x sensor */
+
+/**
+ * @brief Sets the maximum humidity threshold for SHT3x sensor.
+ * @param humidity The desired maximum humidity.
+ * @return 0 on success, ERR on failure.
+ */
+int sht3x_set_max_humidity(float humidity){
+    return write_helper(SHT3X_FD_HUMIDITY1_MAX, (int32_t)(humidity * 1000));
+}       /** Sets the maximum humidity threshold for SHT3x sensor */
 
