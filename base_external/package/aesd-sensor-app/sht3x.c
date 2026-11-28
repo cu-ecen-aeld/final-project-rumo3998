@@ -23,6 +23,7 @@
 /*Defines*/
 #define ERR (-1)
 #define MAX_PATH_LEN 256
+#define DATA_BUF_SIZE 32
 
 /** File descriptors for SHT3x sensor sysfs interface */
 enum file_index {
@@ -135,117 +136,175 @@ int sht3x_deinit(void){
     return 0;
 } 
 
+/**
+ * @brief Reads an ASCII integer from the sysfs interface of the SHT3x sensor.
+ * @param fd File descriptor of the sysfs interface file.
+ * @param value Pointer to the integer where the read value will be stored.
+ * @return 0 on success, negative value on error
+ */
+static int read_helper(enum file_index idx, int32_t *value){
+    char path[MAX_PATH_LEN];
+    char buf[DATA_BUF_SIZE]; /** Buffer to store the read ASCII integer */
+
+    /*input validation*/
+    if (!value) {
+        fprintf(stderr, "Invalid value pointer\n");
+        return ERR;
+    }
+
+    /* Construct the full path to the sysfs interface file */
+    snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[idx]);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        perror("Error opening SHT3x sensor sysfs interface");
+        return ERR;
+    }
+
+    ssize_t bytes_read = read(fd, buf, sizeof(buf) - 1);
+    if (bytes_read <= 0) {
+        perror("Error reading SHT3x sensor sysfs interface");
+        close(fd);
+        return ERR;
+    }
+    buf[bytes_read] = '\0';
+
+    *value = atoi(buf);
+    close(fd);
+    return 0; /** Returns 0 on successful read */
+}
+
 
 /**
  * @brief Reads all sensor data from the SHT3x sensor.
  * @param data Pointer to the structure where sensor data will be stored.
  * @return 0 on success, negative value on error
  */
-int sht3x_read_data(struct sht3x_data *data){
+int sht3x_read_data(struct sht3x_data *out_data){
+    int32_t tempVar; /** Temporary variable to store read values */
 
-    /*Input validation: Check if the data pointer is valid */
-    if (!data) {
-        perror("Invalid data pointer");
+    /*Input validation: Check that the sensor is initialized */
+    if (!sht3x_initialized) {
+        fprintf(stderr, "SHT3x sensor was not initialized\n");
         return ERR;
     }
-
-    /** Array to store file descriptors for sensor interfaces */
-    int fd[SHT3X_FD_COUNT];
-
-    /** Initialize all file descriptors to -1 */
-    for (int i = 0; i < SHT3X_FD_COUNT; i++) {
-        fd[i] = -1;
-    }
-
-    /** Open all sensor interface files and store their file descriptors */
-    for (int i = 0; i < SHT3X_FD_COUNT; i++) {
-        char path[MAX_PATH_LEN];
-        snprintf(path, sizeof(path), "%s%s", BASE_PATH, sht3x_file_names[i]);
-        fd[i] = open(path, O_RDONLY);
-
-        if (fd[i] < 0) {
-            perror("Error opening SHT3x sensor sysfs interface");
-            return ERR;
-        }
+    if (!out_data) {
+        fprintf(stderr, "Invalid output data pointer\n");
+        return ERR;
     }
 
     /** Read each sensor interface file and populate the corresponding field in the data structure */
-    int rc;
-    rc = read(fd[SHT3X_FD_HEATER_ENABLE], &data->heater_enable, sizeof(data->heater_enable));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
+    if(read_helper(SHT3X_FD_HEATER_ENABLE, &tempVar) < 0){
         return ERR;
     }
-    rc = read(fd[SHT3X_FD_HUMIDITY1_ALARM], &data->humidity1_alarm, sizeof(data->humidity1_alarm));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
+    /*Ensure only valid heater enable values are accepted */
+    switch (tempVar) {
+        case 0:
+            data.heater_enable = false;
+            break;
+        case 1:
+            data.heater_enable = true;
+            break;
+        default:
+            fprintf(stderr, "Invalid heater enable value\n");
+            return ERR;
+    }
+
+    if(read_helper(SHT3X_FD_HUMIDITY1_ALARM, &tempVar) < 0){
         return ERR;
     }
-    rc = read(fd[SHT3X_FD_HUMIDITY1_INPUT], &data->humidity1_input, sizeof(data->humidity1_input));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
+    /*Ensure only valid humidity1 alarm values are accepted */
+    switch (tempVar) {
+        case 0:
+            data.humidity1_alarm = false;
+            break;
+        case 1:
+            data.humidity1_alarm = true;
+            break;
+        default:
+            fprintf(stderr, "Invalid humidity1 alarm value\n");
+            return ERR;
+    }
+
+    /** Read the humidity1 input value */
+    if(read_helper(SHT3X_FD_HUMIDITY1_INPUT, &data.humidity1_input) < 0){
         return ERR;
     }
-    rc = read(fd[SHT3X_FD_HUMIDITY1_MAX], &data->humidity1_max, sizeof(data->humidity1_max));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_HUMIDITY1_MIN], &data->humidity1_min, sizeof(data->humidity1_min));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_NAME], &data->name, sizeof(data->name));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_REPEATABILITY], &data->repeatability, sizeof(data->repeatability));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_TEMP1_ALARM], &data->temp1_alarm, sizeof(data->temp1_alarm));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_TEMP1_INPUT], &data->temp1_input, sizeof(data->temp1_input));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_TEMP1_MAX], &data->temp1_max, sizeof(data->temp1_max));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_TEMP1_MIN], &data->temp1_min, sizeof(data->temp1_min));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
-        return ERR;
-    }
-    rc = read(fd[SHT3X_FD_UPDATE_INTERVAL], &data->update_interval, sizeof(data->update_interval));
-    if (rc < 0) {
-        perror("Error reading SHT3x sensor data");
+    /** Read the humidity1 max value */
+    if(read_helper(SHT3X_FD_HUMIDITY1_MAX, &data.humidity1_max) < 0){
         return ERR;
     }
 
-    /** Close all sensor interface files and store their file descriptors */
-    for (int i = 0; i < SHT3X_FD_COUNT; i++) {
-
-        /*If not -1 then the file descriptor is valid and should be closed*/
-        if (fd[i] >= 0) {
-            if(close(fd[i]) < 0) {
-                perror("Error closing SHT3x sensor sysfs interface");
-                return ERR;
-            }
-        }
+    /** Read the humidity1 min value */
+    if(read_helper(SHT3X_FD_HUMIDITY1_MIN, &data.humidity1_min) < 0){
+        return ERR;
     }
 
+    if(read_helper(SHT3X_FD_REPEATABILITY, &tempVar) < 0){
+        return ERR;
+    }
+    /*Ensure only valid repeatability values are accepted */
+    switch (tempVar) {
+        case SHT3X_REPEATABILITY_LOW:
+        case SHT3X_REPEATABILITY_MEDIUM:
+        case SHT3X_REPEATABILITY_HIGH:
+            data.repeatability = tempVar;
+            break;
+        default:
+            fprintf(stderr, "Invalid repeatability value\n");
+            return ERR;
+    }
+
+    if(read_helper(SHT3X_FD_TEMP1_ALARM, &tempVar) < 0){
+        return ERR;
+    }
+    /*Ensure only valid temp1 alarm values are accepted */
+    switch (tempVar) {
+        case 0:
+            data.temp1_alarm = false;
+            break;
+        case 1:
+            data.temp1_alarm = true;
+            break;
+        default:
+            fprintf(stderr, "Invalid temp1 alarm value\n");
+            return ERR;
+    }
+
+    /** Read the temp1 input value */
+    if(read_helper(SHT3X_FD_TEMP1_INPUT, &data.temp1_input) < 0){
+        return ERR;
+    }
+
+    /** Read the temp1 max value */
+    if(read_helper(SHT3X_FD_TEMP1_MAX, &data.temp1_max) < 0){
+        return ERR;
+    }
+
+    /** Read the temp1 min value */
+    if(read_helper(SHT3X_FD_TEMP1_MIN, &data.temp1_min) < 0){
+        return ERR;
+    }
+
+    if(read_helper(SHT3X_FD_UPDATE_INTERVAL, &tempVar) < 0){
+        return ERR;
+    }
+    /*Ensure only valid update interval values are accepted */
+    switch (tempVar) {
+        case SHT3X_MEASUREMENT_SINGLE_SHOT:
+        case SHT3X_MEASUREMENT_PERIODIC_10HZ:
+        case SHT3X_MEASUREMENT_PERIODIC_4HZ:
+        case SHT3X_MEASUREMENT_PERIODIC_2HZ:
+        case SHT3X_MEASUREMENT_PERIODIC_1HZ:
+        case SHT3X_MEASUREMENT_PERIODIC_05HZ:
+            data.update_interval = tempVar;
+            break;
+        default:
+            fprintf(stderr, "Invalid update interval value\n");
+            return ERR;
+    }
+    
+    *out_data = data;
     return 0; /** Success */
-
 } /** Reads all sensor data */
 
 /* -------------------------Sensor Control Functions---------------------------*/
