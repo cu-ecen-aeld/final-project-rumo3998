@@ -23,6 +23,13 @@
 		>;
 	};
 
+	uart1_aesd_pins: uart1_aesd_pins-aesd-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_UART1_RXD, PIN_INPUT_PULLUP, MUX_MODE0)  /* P9.26 RX */
+			AM33XX_PADCONF(AM335X_PIN_UART1_TXD, PIN_OUTPUT, MUX_MODE0) /* P9.24 TX */
+		>;
+	};
+
 	rtc_int_pins: rtc-int-pins {
 		pinctrl-single,pins = <
 			AM33XX_PADCONF(AM335X_PIN_GPMC_BEN1, PIN_INPUT_PULLUP, MUX_MODE7) /* P9.12 gpio1_28 */
@@ -101,8 +108,15 @@
 &uart4 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart4_aesd_pins>;
+	status = "disabled";
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_aesd_pins>;
 	status = "okay";
 };
+
 / {
 	display-controller {
 		compatible = "hit,hd44780";

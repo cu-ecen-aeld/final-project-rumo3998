@@ -14,24 +14,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-/*Structures and type definitions*/
-struct sht3x_data {
-    float temp_c;       /** Temperature in Celsius */
-    float temp_f;       /** Temperature in Fahrenheit */
-    float temp_c_max;   /** Maximum temperature in Celsius */
-    float temp_c_min;   /** Minimum temperature in Celsius */
-    float temp_f_max;   /** Maximum temperature in Fahrenheit */
-    float temp_f_min;   /** Minimum temperature in Fahrenheit */
-    float hum_max;      /** Maximum relative humidity */
-    float hum_min;      /** Minimum relative humidity */
-    float Relative_hum; /** Relative humidity */
-    bool temp_alarm;         /** Temperature alarm status */
-    bool hum_alarm;          /** Humidity alarm status */
-};
+#define NAME_MAX_LEN 32
 
-/**
- * @brief Repeatability settings for SHT3x sensor measurements.
- */
+/** Repeatability settings for SHT3x sensor measurements */
 enum sht3x_repeatability {
     SHT3X_REPEATABILITY_LOW,
     SHT3X_REPEATABILITY_MEDIUM,
@@ -46,7 +31,7 @@ enum sht3x_repeatability {
  *       mode only works in periodic mode.
  */
 enum sht3x_measurement {
-    SHT3X_MEASUREMENT_SINGLE_SHOT,
+    SHT3X_MEASUREMENT_SINGLE_SHOT = 0,
     SHT3X_MEASUREMENT_PERIODIC_10HZ = 100,
     SHT3X_MEASUREMENT_PERIODIC_4HZ = 250,
     SHT3X_MEASUREMENT_PERIODIC_2HZ = 500,
@@ -54,9 +39,25 @@ enum sht3x_measurement {
     SHT3X_MEASUREMENT_PERIODIC_05HZ = 2000
 };  
 
-/**
- * Function prototypes and definitions for SHT3x sensor interface.
- */
+/*Structures and type definitions*/
+struct sht3x_data {
+    bool heater_enable;   /** Heater enable status */
+    bool humidity1_alarm; /** Humidity alarm status */
+    int32_t humidity1_input; /** Humidity input value */
+    int32_t humidity1_max;   /** Maximum humidity input value */
+    int32_t humidity1_min;   /** Minimum humidity input value */
+    char name[NAME_MAX_LEN]; /** Sensor name */
+
+    enum sht3x_repeatability repeatability; /** Repeatability setting for the sensor */
+    bool temp1_alarm; /** Temperature alarm status */
+
+    int32_t temp1_input; /** Temperature input value */
+    int32_t temp1_max;   /** Maximum temperature input value */
+    int32_t temp1_min;   /** Minimum temperature input value */
+    enum sht3x_measurement update_interval; /** Update interval for sensor readings */
+};
+
+/** ------Function prototypes and definitions for SHT3x sensor interface-------*/
 int sht3x_init(void);                      /** Initializes the SHT3x sensor */
 int sht3x_deinit(void);                    /** Deinitializes the SHT3x sensor */
 
