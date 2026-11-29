@@ -22,7 +22,7 @@
 
 /*base paths and file names for mcp23017 buttons input devices*/
 #define BASE_PATH "/dev/input"
-#define MAX_PATH_LEN 256
+#define MAX_PATH_LEN 512
 
 /*Defines*/
 #define ERR (-1)

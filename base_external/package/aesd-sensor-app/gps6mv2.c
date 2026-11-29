@@ -399,7 +399,7 @@ static void read_nmea_line(char *buf) {
     size_t field_count = split_nmea_fields(buf, fields);
 
     /*Ensure that we have at least one valid NMEA field*/
-    if(field_count == 0 || !fields) {
+    if(field_count == 0 || !fields[0]) {
         fprintf(stderr, "Error: no NMEA fields found\n");
         return;
     }

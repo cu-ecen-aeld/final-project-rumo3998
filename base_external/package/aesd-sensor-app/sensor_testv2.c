@@ -1,108 +1,182 @@
 /*
  * sensor_testv2.c
  *
- * Simple integration test for SHT3x, MCP23017 buttons, and GPS6MV2.
- *
- * Created on: November 28, 2026
- * Author: Ruben Reyes Moreno
+ * Simple periodic test for MCP23017 buttons, SHT3x temperature/humidity,
+ * and GY-GPS6MV2 GPS parser in a single poll() loop.
  */
 
-#include "sht3x.h"
 #include "mcp23017_buttons.h"
+#include "sht3x.h"
 #include "gps6mv2.h"
 
-#include <stdio.h>
-#include <stdbool.h>
+#include <errno.h>
+#include <linux/input.h>
+#include <poll.h>
 #include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 
-/* Adjust these paths and pins to match your BeagleBone Black hardware */
-#define GPIO_CHIP_PATH  "/dev/gpiochip1"
-#define GPS_UART_PATH   "/dev/ttyS1"
+#define PRINT_INTERVAL_MS 2000
 
-#define BTN_LEFT_PIN    0   /* GPA0 */
-#define BTN_UP_PIN      1   /* GPA1 */
-#define BTN_DOWN_PIN    2   /* GPA2 */
-#define BTN_ENTER_PIN   3   /* GPA3 */
+/*Global to control the running state of the program */
+static volatile sig_atomic_t running = 1;
 
-static volatile bool running = true;
-
-static void handle_sigint(int sig) {
-    (void)sig;
-    running = false;
+/* Signal handler for clean exit on SIGINT or SIGTERM */
+static void sig_handler(int signo)
+{
+    (void)signo;
+    running = 0;
 }
 
-int main(void) {
-    struct sht3x_data env_data;
-    struct gps_data gps_data;
-    enum mcp_button btn;
+/* Returns the current time in milliseconds since an arbitrary point (monotonic) */
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
+}
 
-    signal(SIGINT, handle_sigint);
+/* Checks the state of the MCP23017 buttons and prints any pressed keys */
+static void check_buttons(int btn_fd)
+{
+    /*Struct to hold input event data from the buttons */
+    struct input_event ev;
 
-    /* 1. Initialize all three peripherals */
+    /*Read and process all available input events from the button device */
+    while (read(btn_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+        /** 
+         * We only process key press events (value == 1).
+         * type can be EV_KEY, EV_REL, EV_ABS, etc. We are only interested in key press events */
+        if (ev.type == EV_KEY && ev.value == 1) { 
+            switch (ev.code) {
+                case KEY_UP:    
+                    printf("[BTN] UP pressed\n");    
+                    break;
+                case KEY_DOWN:  
+                    printf("[BTN] DOWN pressed\n");  
+                    break;
+                case KEY_LEFT:  
+                    printf("[BTN] LEFT pressed\n");  
+                    break;
+                case KEY_ENTER: 
+                    printf("[BTN] ENTER pressed\n"); 
+                    break;
+                default:        
+                    printf("[BTN] Key %u pressed\n", ev.code); 
+                    break;
+            }
+        }
+    }
+}
+
+int main(void)
+{
+    /* Register signal handlers for clean exit */
+    signal(SIGINT, sig_handler);
+    signal(SIGTERM, sig_handler);
+
+    /*---------- Initialize peripherals ---------- */
+    int btn_fd = mcp23017_buttons_open();
+    if (btn_fd < 0) {
+        fprintf(stderr, "Failed to open buttons\n");
+        return 1;
+    }
+
     if (sht3x_init() < 0) {
         fprintf(stderr, "Failed to init SHT3x\n");
-        return -1;
+        close(btn_fd);
+        return 1;
     }
+    sht3x_set_measurement(SHT3X_MEASUREMENT_PERIODIC_1HZ);
 
-    if (mcp_buttons_init(GPIO_CHIP_PATH, BTN_LEFT_PIN, BTN_UP_PIN, BTN_DOWN_PIN, BTN_ENTER_PIN) < 0) {
-        fprintf(stderr, "Failed to init MCP23017 buttons\n");
+    if (gps6mv2_init() < 0) {
+        fprintf(stderr, "Failed to init GPS\n");
         sht3x_deinit();
-        return -1;
+        close(btn_fd);
+        return 1;
     }
 
-    if (gps6mv2_init(GPS_UART_PATH) < 0) {
-        fprintf(stderr, "Failed to init GPS6MV2\n");
-        mcp_buttons_deinit();
-        sht3x_deinit();
-        return -1;
-    }
+    /*---------- Setup polling for buttons and GPS ---------- */
 
-    printf("System initialized. Press buttons or Ctrl+C to exit.\n\n");
+    /** 
+     * Set up the pollfd array for monitoring button and GPS input.
+     * pfds[0] corresponds to the button file descriptor.
+     * pfds[1] corresponds to the GPS file descriptor.
+     * POLLIN indicates that there is data to read on the file descriptor.
+     */
+    struct pollfd pfds[2];
 
-    /* 2. Main test loop */
+    /*watch for input events on the button*/
+    pfds[0].fd = btn_fd;
+    pfds[0].events = POLLIN;
+
+    /*watch for input events on the GPS*/
+    pfds[1].fd = gps6mv2_get_fd();
+    pfds[1].events = POLLIN;
+
+    /* Initialize sensor data structures and last print timestamp */
+    struct sht3x_data env = {0};
+    struct gps_data   gps = {0};
+    uint64_t last_print   = 0;
+
+    /* Main loop for polling and handling sensor data */
+    printf("Running sensor_testv2 (Ctrl+C to quit)...\n");
+
     while (running) {
-        /* Wait up to 1000 ms for a button interrupt */
-        int btn_status = mcp_buttons_wait_press(1000, &btn);
 
-        if (btn_status == 1) {
-            switch (btn) {
-                case MCP_BTN_LEFT:  printf("[BUTTON] LEFT pressed\n");  break;
-                case MCP_BTN_UP:    printf("[BUTTON] UP pressed\n");    break;
-                case MCP_BTN_DOWN:  printf("[BUTTON] DOWN pressed\n");  break;
-                case MCP_BTN_ENTER: printf("[BUTTON] ENTER pressed\n"); break;
-                default: break;
-            }
-        } else if (btn_status < 0) {
-            fprintf(stderr, "Button wait error\n");
+        /** 
+         * Poll the file descriptors for button and GPS input.
+         * Timeout is set to 200 ms.
+         */
+        int ret = poll(pfds, 2, 200);
+
+        /* Check the return value of poll for errors */
+        if (ret < 0) {
+            if (errno == EINTR)
+                continue;
+            perror("poll");
             break;
         }
 
-        /* Read and print SHT3x data (scaled from millidegrees/milli-%RH) */
-        if (sht3x_read_data(&env_data) == 0) {
-            printf("[SHT3X]  Temp: %.2f C | Humidity: %.2f %%\n",
-                   env_data.temp1_input / 1000.0,
-                   env_data.humidity1_input / 1000.0);
+        /*polls returns number of file descriptors with events, if non-zero, check which ones have events*/
+        if (pfds[0].revents & POLLIN) {
+            check_buttons(btn_fd);
         }
 
-        /* Read and print GPS data */
-        if (gps6mv2_read_data(&gps_data) == 0) {
-            if (gps_data.fix_valid) {
-                printf("[GPS]    Lat: %.6f | Lon: %.6f | Alt: %.1f m | Sats: %u\n",
-                       gps_data.latitude, gps_data.longitude,
-                       gps_data.altitude_m, gps_data.satellites_used);
+        if (pfds[1].revents & POLLIN) {
+            gps6mv2_read_data(&gps);
+        }
+
+        uint64_t t = now_ms();
+
+        /** 
+         * Check if it's time to print sensor data based on the last print timestamp.
+         */
+        if (t - last_print >= PRINT_INTERVAL_MS) {
+            last_print = t;
+
+            if (sht3x_read_data(&env) == 0) {
+                printf("Temp: %.2f C | Humidity: %.2f %%RH\n",
+                       env.temp1_input / 1000.0,
+                       env.humidity1_input / 1000.0);
+            }
+
+            if (gps.fix_valid) {
+                printf("GPS: Lat=%.6f, Lon=%.6f, Alt=%.1fm, Sats=%u, UTC=%s\n\n",
+                       gps.latitude, gps.longitude, gps.altitude_m,
+                       gps.satellites_used, gps.utc_time);
             } else {
-                printf("[GPS]    No fix yet (Sats: %u)\n", gps_data.satellites_used);
+                printf("GPS: No fix yet (Sats=%u, UTC=%s)\n\n",
+                       gps.satellites_used, gps.utc_time[0] ? gps.utc_time : "--");
             }
         }
-
-        printf("--------------------------------------------------\n");
     }
 
-    /* 3. Clean up */
-    printf("\nShutting down...\n");
     gps6mv2_deinit();
-    mcp_buttons_deinit();
     sht3x_deinit();
-
+    close(btn_fd);
+    printf("Exited cleanly.\n");
     return 0;
 }
