@@ -3,7 +3,7 @@
  *
  * Simple header file for GY-GPS6MV2 (u-blox NEO-6M) NMEA parser over Linux UART.
  *
- * Created on: November 28, 2026
+ * Created on: November 28, 2026 
  * Author: Ruben Reyes Moreno
  */
 
@@ -20,7 +20,8 @@ enum gps_fix_quality {
     GPS_FIX_DGPS = 2
 };
 
-/** Structure holding parsed GPS navigation data */
+/** Structure holding parsed GPS navigation data, taken from NMEA Sentences 
+ * $GPGGA and $GPRMC */
 struct gps_data {
     bool fix_valid;                   /** True if receiver has a valid satellite fix */
     enum gps_fix_quality fix_quality; /** Fix type (0 = invalid, 1 = GPS, 2 = DGPS) */
@@ -38,8 +39,9 @@ struct gps_data {
 };
 
 /** Function prototypes */
-int gps6mv2_init(const char *uart_dev);
+int gps6mv2_init(void);
 int gps6mv2_deinit(void);
+int gps6mv2_get_fd(void);
 int gps6mv2_read_data(struct gps_data *out_data);
 
 #endif /* GPS6MV2_H */

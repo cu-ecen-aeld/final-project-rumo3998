@@ -10,21 +10,7 @@
 #ifndef MCP23017_BUTTONS_H
 #define MCP23017_BUTTONS_H
 
-#include <stdint.h>
-#include <stdbool.h>
-
-/** Button identifiers */
-enum mcp_button {
-    MCP_BTN_LEFT = 0,
-    MCP_BTN_UP,
-    MCP_BTN_DOWN,
-    MCP_BTN_ENTER,
-    MCP_BTN_COUNT
-};
-
-/** Function prototypes */
-int mcp_buttons_init(const char *chip_path, uint8_t left_pin, uint8_t up_pin, uint8_t down_pin, uint8_t enter_pin);
-int mcp_buttons_deinit(void);
-int mcp_buttons_wait_press(int timeout_ms, enum mcp_button *pressed_btn);
-
+/*Scans /dev/input/event* and opens the corresponding input device for the MCP23017 
+buttons for KEY_LEFT, KEY_UP, KEY_DOWN, and KEY_ENTER */
+int mcp23017_buttons_open(void);
 #endif /* MCP23017_BUTTONS_H */

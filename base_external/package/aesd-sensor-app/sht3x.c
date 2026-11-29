@@ -15,7 +15,8 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
-
+#include <unistd.h>
+#include <stdlib.h>
 
 /*base paths and file names for SHT3x sensor sysfs interface*/
 #define BASE_PATH "/sys/class/hwmon/hwmon0/"
